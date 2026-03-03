@@ -40,9 +40,7 @@
       padding:14px 16px; background:linear-gradient(180deg, #fff, #fbfbfb);
       border:1px solid var(--line); border-radius:var(--r); box-shadow:var(--shadow);
     }
-    .title{
-      display:flex; flex-direction:column; gap:4px;
-    }
+    .title{display:flex; flex-direction:column; gap:4px;}
     .title h1{margin:0; font-size:18px; letter-spacing:.2px}
     .title p{margin:0; font-size:12px; color:var(--muted)}
     .top-actions{
@@ -52,9 +50,7 @@
       display:flex; flex-direction:column; gap:6px;
       font-size:12px; color:var(--muted);
     }
-    input, select, button, textarea{
-      font:inherit;
-    }
+    input, select, button, textarea{font:inherit;}
     input[type="date"], input[type="text"], input[type="time"]{
       height:38px; padding:0 10px;
       border:1px solid var(--line); border-radius:12px; background:#fff;
@@ -73,15 +69,9 @@
       background: linear-gradient(90deg, var(--brand), var(--brand2));
       color:#fff;
     }
-    .btn.danger{
-      border:none; background: linear-gradient(90deg, #dc2626, #ef4444); color:#fff;
-    }
-    .btn.warn{
-      border:none; background: linear-gradient(90deg, #f59e0b, #fbbf24); color:#1f2937;
-    }
-    .btn.blue{
-      border:none; background: linear-gradient(90deg, #0284c7, #38bdf8); color:#fff;
-    }
+    .btn.danger{border:none; background: linear-gradient(90deg, #dc2626, #ef4444); color:#fff;}
+    .btn.warn{border:none; background: linear-gradient(90deg, #f59e0b, #fbbf24); color:#1f2937;}
+    .btn.blue{border:none; background: linear-gradient(90deg, #0284c7, #38bdf8); color:#fff;}
 
     .grid{
       display:grid;
@@ -151,12 +141,8 @@
       box-shadow:none;
     }
 
-    .split{
-      display:flex; gap:10px; flex-wrap:wrap; align-items:center;
-    }
-    .kpi{
-      display:flex; gap:10px; flex-wrap:wrap;
-    }
+    .split{display:flex; gap:10px; flex-wrap:wrap; align-items:center;}
+    .kpi{display:flex; gap:10px; flex-wrap:wrap;}
     .kpi .box{
       flex:1 1 160px;
       padding:10px 12px;
@@ -168,9 +154,7 @@
     .kpi .box .t{font-size:12px; color:var(--muted)}
     .hr{height:1px; background:var(--line); margin:12px 0}
 
-    .emp-add{
-      display:flex; gap:10px; flex-wrap:wrap; align-items:end;
-    }
+    .emp-add{display:flex; gap:10px; flex-wrap:wrap; align-items:end;}
     .emp-add .field{min-width:220px; flex:1}
     .note{font-size:12px; color:var(--muted); margin-top:8px}
 
@@ -206,7 +190,6 @@
   </header>
 
   <div class="grid">
-    <!-- IZQ: TABLA PRINCIPAL -->
     <section class="card">
       <div class="hd">
         <h2>Trabajadores (comida del día)</h2>
@@ -246,7 +229,6 @@
       </div>
     </section>
 
-    <!-- DER: EMPLEADOS + HISTORIAL -->
     <aside class="card">
       <div class="hd">
         <h2>Alta de empleados + Historial</h2>
@@ -287,7 +269,7 @@
         </div>
 
         <div class="note">
-          * El sistema suma minutos solo cuando hay inicio y fin. Si está “en curso”, aparece como en comida.
+          * El sistema suma minutos solo cuando hay inicio y fin. Si está “en curso”, aparece como en comida (con contador).
         </div>
       </div>
     </aside>
@@ -299,8 +281,11 @@
 <script>
 /* =========================
    VDC360° Control Comida (Local)
-   - empleados[]: {id, name, active_start?: ISOString}
-   - registros[]: {id, day:'YYYY-MM-DD', emp_id, emp_name, start:'HH:MM', end:'HH:MM'|null}
+   - employees[]: {id, name}
+   - records[]:
+     { id, day:'YYYY-MM-DD', emp_id, emp_name,
+       start:'HH:MM', end:'HH:MM'|null,
+       start_ts:number|null }  // ✅ NUEVO: timestamp real para contador en vivo
 ========================= */
 
 const LS_KEY = "vdc360_comidas_v1";
@@ -316,16 +301,16 @@ let histSortByStart = true;
 init();
 
 function init(){
-  // fecha por defecto: hoy
   const today = toDayString(new Date());
   dayPicker.value = today;
 
-  // reloj
+  // reloj + refresco de contadores "en curso"
   setInterval(()=> {
     $("#nowClock").textContent = "⏱️ " + new Date().toLocaleTimeString('es-MX');
-  }, 500);
+    // ✅ actualiza solo lo que cambia (minutos en curso + KPIs) sin parpadear tanto
+    refreshLiveCounters();
+  }, 1000);
 
-  // eventos
   $("#btnAddEmp").addEventListener("click", addEmployee);
   $("#btnExport").addEventListener("click", exportCSV);
   $("#btnResetDay").addEventListener("click", resetDay);
@@ -334,7 +319,6 @@ function init(){
   $("#btnSort").addEventListener("click", ()=>{ histSortByStart = !histSortByStart; renderAll(); });
   dayPicker.addEventListener("change", renderAll);
 
-  // semilla si está vacío
   if(!state.employees.length){
     state.employees = [
       {id: uid(), name:"José Luis"},
@@ -343,6 +327,15 @@ function init(){
     ];
     saveState();
   }
+
+  // ✅ migración suave: si hay registros viejos "abiertos" sin start_ts, lo calculamos hoy
+  // (si reinician la página, el contador seguirá bien)
+  for (const r of state.records){
+    if(!r.end && (r.start_ts==null) && r.start){
+      r.start_ts = makeStartTsFromDayAndHHMM(r.day, r.start);
+    }
+  }
+  saveState();
 
   renderAll();
 }
@@ -378,7 +371,6 @@ function uid(){
 }
 
 function toDayString(d){
-  // YYYY-MM-DD local
   const y = d.getFullYear();
   const m = String(d.getMonth()+1).padStart(2,"0");
   const dd = String(d.getDate()).padStart(2,"0");
@@ -398,8 +390,27 @@ function minutesDiff(startHHMM, endHHMM){
   const [eh, em] = endHHMM.split(":").map(Number);
   const s = sh*60 + sm;
   const e = eh*60 + em;
-  // si por algún motivo cruza medianoche, lo manejamos:
   return (e >= s) ? (e - s) : (e + 1440 - s);
+}
+
+// ✅ minutos en vivo basados en timestamp real
+function liveMinutesFromStartTs(startTs){
+  if(startTs==null) return 0;
+  const ms = Date.now() - Number(startTs);
+  if(!isFinite(ms) || ms < 0) return 0;
+  return Math.floor(ms / 60000);
+}
+
+// ✅ construye timestamp (ms) a partir de día + HH:MM (zona local)
+function makeStartTsFromDayAndHHMM(day, hhmm){
+  try{
+    const [y,m,d] = day.split("-").map(Number);
+    const [hh,mm] = hhmm.split(":").map(Number);
+    const dt = new Date(y, (m-1), d, hh, mm, 0, 0);
+    return dt.getTime();
+  }catch(e){
+    return Date.now();
+  }
 }
 
 function addEmployee(){
@@ -417,7 +428,6 @@ function removeEmployee(empId){
   if(!emp) return;
   if(!confirm(`¿Eliminar a "${emp.name}"? (No borra historial anterior, solo ya no aparece en lista)`)) return;
   state.employees = state.employees.filter(e=>e.id!==empId);
-  // opcional: dejar registros (para auditoría)
   saveState();
   renderAll();
 }
@@ -427,20 +437,21 @@ function startBreak(empId){
   const emp = state.employees.find(e=>e.id===empId);
   if(!emp) return;
 
-  // cerrar cualquier registro en curso para ese empleado en ese día
   const openRec = state.records.find(r => r.day===day && r.emp_id===empId && !r.end);
   if(openRec){
     toast("Ya está en comida.");
     return;
   }
 
+  const start = nowHHMM();
   state.records.push({
     id: uid(),
     day,
     emp_id: empId,
     emp_name: emp.name,
-    start: nowHHMM(),
-    end: null
+    start,
+    end: null,
+    start_ts: Date.now() // ✅ timestamp real
   });
   saveState();
   toast(`${emp.name}: inició comida`);
@@ -458,6 +469,7 @@ function endBreak(empId){
     return;
   }
   openRec.end = nowHHMM();
+  // start_ts se queda guardado (sirve para auditoría)
   saveState();
   toast(`${emp.name}: terminó comida`);
   renderAll();
@@ -476,12 +488,16 @@ function renderEmployees(){
   const emps = [...state.employees].sort((a,b)=> a.name.localeCompare(b.name, 'es'));
   for(const emp of emps){
     const openRec = state.records.find(r => r.day===day && r.emp_id===emp.id && !r.end);
-    const totalMin = state.records
+
+    const totalClosedMin = state.records
       .filter(r => r.day===day && r.emp_id===emp.id && r.end)
       .reduce((acc,r)=> acc + minutesDiff(r.start, r.end), 0);
 
+    const liveMin = openRec ? liveMinutesFromStartTs(openRec.start_ts) : 0;
+    const totalMin = totalClosedMin + liveMin;
+
     const statusHTML = openRec
-      ? `<span class="pill warn">🍽️ En comida desde ${openRec.start}</span>`
+      ? `<span class="pill warn">🍽️ En comida: <b>${liveMin} min</b> (desde ${openRec.start})</span>`
       : `<span class="pill ok">✅ Disponible</span>`;
 
     const actionsHTML = openRec
@@ -508,7 +524,6 @@ function renderEmployees(){
     empTbody.appendChild(tr);
   }
 
-  // eventos botones
   empTbody.querySelectorAll("button[data-act]").forEach(btn=>{
     btn.addEventListener("click", ()=>{
       const id = btn.getAttribute("data-id");
@@ -545,10 +560,10 @@ function renderHistory(){
   }
 
   for(const r of rows){
-    const mins = r.end ? minutesDiff(r.start, r.end) : 0;
+    const mins = r.end ? minutesDiff(r.start, r.end) : liveMinutesFromStartTs(r.start_ts);
     const badge = r.end
       ? `<span class="pill ok">✅ Cerrado</span>`
-      : `<span class="pill warn">🍽️ En curso</span>`;
+      : `<span class="pill warn">🍽️ En curso: <b>${mins} min</b></span>`;
 
     const tr = document.createElement("tr");
     tr.innerHTML = `
@@ -594,9 +609,13 @@ function saveRecordEdits(recId){
     return;
   }
 
-  // end puede ser vacío (en curso)
   rec.start = start;
   rec.end = end || null;
+
+  // ✅ si está en curso (sin fin), recalculamos start_ts para que el contador sea coherente
+  if(!rec.end){
+    rec.start_ts = makeStartTsFromDayAndHHMM(rec.day, rec.start);
+  }
 
   saveState();
   toast("Registro actualizado.");
@@ -614,14 +633,33 @@ function deleteRecord(recId){
 function renderKPIs(){
   const day = dayPicker.value;
   const people = state.employees.length;
-  const onBreak = state.records.filter(r=>r.day===day && !r.end).length;
-  const totalMin = state.records
+
+  const open = state.records.filter(r=>r.day===day && !r.end);
+  const onBreak = open.length;
+
+  const totalClosedMin = state.records
     .filter(r=>r.day===day && r.end)
     .reduce((acc,r)=> acc + minutesDiff(r.start, r.end), 0);
 
+  const totalOpenMin = open.reduce((acc,r)=> acc + liveMinutesFromStartTs(r.start_ts), 0);
+
   $("#kpiPeople").textContent = people;
   $("#kpiOnBreak").textContent = onBreak;
-  $("#kpiTotalMin").textContent = totalMin;
+  $("#kpiTotalMin").textContent = totalClosedMin + totalOpenMin;
+}
+
+// ✅ refresco ligero para que el contador vaya vivo sin estar rearmando todo el DOM cada segundo
+function refreshLiveCounters(){
+  // si hay alguien en comida hoy, re-renderizamos (simple y seguro)
+  const day = dayPicker.value;
+  const hasOpen = state.records.some(r=>r.day===day && !r.end);
+  if(hasOpen){
+    // re-render completo para mantener consistencia visual y cálculos
+    renderAll();
+  } else {
+    // si no hay abiertos, solo KPIs ya están correctos
+    renderKPIs();
+  }
 }
 
 function exportCSV(){
@@ -629,13 +667,13 @@ function exportCSV(){
   const rows = state.records
     .filter(r=>r.day===day)
     .map(r=>{
-      const mins = r.end ? minutesDiff(r.start, r.end) : "";
+      const mins = r.end ? minutesDiff(r.start, r.end) : liveMinutesFromStartTs(r.start_ts);
       return {
         fecha: r.day,
         trabajador: r.emp_name,
         inicio: r.start,
         fin: r.end || "",
-        minutos: mins
+        minutos: r.end ? mins : `${mins} (en curso)`
       };
     });
 
